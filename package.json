@@ -1,0 +1,32 @@
+{
+  "name": "chainflow-lst-commission-bot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Returns Chainflow's LST-attributable commission and MEV into the Sanctum pool reserve each epoch.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "ts-node src/index.ts",
+    "once": "node dist/index.js --once",
+    "probe": "node dist/probe.js",
+    "probe:dev": "ts-node src/probe.ts",
+    "report": "node dist/report.js",
+    "report:dev": "ts-node src/report.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@solana/spl-stake-pool": "^1.1.8",
+    "@solana/web3.js": "^1.95.4",
+    "bs58": "^6.0.0",
+    "dotenv": "^16.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.5.4"
+  }
+}
