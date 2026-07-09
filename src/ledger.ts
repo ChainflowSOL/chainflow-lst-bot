@@ -5,11 +5,22 @@ export interface EpochRecord {
   epoch: number;
   processedAt: string;
   dryRun: boolean;
+  /** Validator-wide inflation commission for the epoch. */
   inflationCommission: string;
+  /** Validator-wide MEV commission for the epoch. */
   mevCommission: string;
   mevSource: string;
-  lstActiveStake: string;
-  totalActiveStake: string;
+  /** The LST's attributable share of each (what we actually return). */
+  inflationCommissionLst: string;
+  mevCommissionLst: string;
+  /** Net inflation reward the pool's stake earned this epoch. */
+  lstReward: string;
+  /** Stake actually delegated & earning during the epoch (rent excluded). */
+  lstEffectiveStake: string;
+  /** Validator commission % in force for the epoch. */
+  commissionPct: number;
+  /** How attribution was derived: reward-derived (exact) or stake-snapshot. */
+  basis: string;
   stakeFraction: number;
   refundLamports: string;
   exchangeRateBefore: number;
@@ -94,6 +105,10 @@ export class Ledger {
     const sum = (rs: EpochRecord[], f: (r: EpochRecord) => string): bigint =>
       rs.reduce((acc, r) => acc + BigInt(f(r)), 0n);
 
+    // Older records may predate the LST-attributable fields.
+    const attributable = (r: EpochRecord): bigint =>
+      BigInt(r.inflationCommissionLst ?? "0") + BigInt(r.mevCommissionLst ?? "0");
+
     const byStatus: Record<string, number> = {};
     for (const r of records) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
 
@@ -111,6 +126,7 @@ export class Ledger {
       byStatus,
       totalInflationCommission: sum(records, (r) => r.inflationCommission),
       totalMevCommission: sum(records, (r) => r.mevCommission),
+      totalAttributable: records.reduce((a, r) => a + attributable(r), 0n),
       totalRefundSent: sum(completed, (r) => r.refundLamports),
       totalRefundDryRun: sum(dryRun, (r) => r.refundLamports),
       totalRefundBlocked: sum(errored, (r) => r.refundLamports),
@@ -128,6 +144,8 @@ export interface Reconciliation {
   totalInflationCommission: bigint;
   /** Total MEV commission observed across all recorded epochs (lamports). */
   totalMevCommission: bigint;
+  /** Total LST-attributable commission across all recorded epochs (what we owe). */
+  totalAttributable: bigint;
   /** Sum of refunds actually sent on-chain (completed). */
   totalRefundSent: bigint;
   /** Sum of refunds computed in dry-run (would-send). */

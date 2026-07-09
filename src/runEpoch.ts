@@ -1,8 +1,9 @@
 import { Connection } from "@solana/web3.js";
 import { Config } from "./config";
 import { Ledger, EpochRecord } from "./ledger";
-import { readPoolSnapshot } from "./readers/pool";
+import { readPoolInfo } from "./readers/pool";
 import { readInflationCommission } from "./readers/inflation";
+import { readLstEpochStake } from "./readers/lstStake";
 import { readMevCommission } from "./readers/mev";
 import { computeRefund, lamportsToSol } from "./calculator";
 import { transferToReserve } from "./signer";
@@ -53,6 +54,21 @@ export async function runEpoch(
     return "not-ready";
   }
 
+  // What the pool's stake ACTUALLY earned in this epoch. This is the
+  // temporally-correct attribution basis — see readers/lstStake.ts.
+  const lst = await readLstEpochStake(
+    conn,
+    config.poolAddress,
+    config.validatorVoteAccount,
+    targetEpoch
+  );
+  if (!lst.ready) {
+    log.info("Pool stake rewards for this epoch not distributed yet; will retry", {
+      epoch: targetEpoch,
+    });
+    return "not-ready";
+  }
+
   const mev = await readMevCommission(
     conn,
     config,
@@ -66,25 +82,29 @@ export async function runEpoch(
     return "not-ready";
   }
 
-  const pool = await readPoolSnapshot(
-    conn,
-    config.poolAddress,
-    config.validatorVoteAccount
-  );
+  const pool = await readPoolInfo(conn, config.poolAddress);
 
   // --- Compute ---
   const calc = computeRefund(
-    inflation.amount,
-    mev.amount,
-    pool.lstActiveStake,
-    pool.totalActiveStake,
+    {
+      totalInflationCommission: inflation.amount,
+      totalMevCommission: mev.amount,
+      lstReward: lst.lstReward,
+      commissionPct: lst.commissionPct,
+    },
     config
   );
 
   log.info("Computed refund", {
     epoch: targetEpoch,
-    inflationCommissionSol: lamportsToSol(calc.inflationCommission),
-    mevCommissionSol: lamportsToSol(calc.mevCommission),
+    basis: calc.basis,
+    commissionPct: lst.commissionPct,
+    lstRewardLamports: lst.lstReward.toString(),
+    lstEffectiveStakeSol: lamportsToSol(lst.lstEffectiveStake),
+    totalInflationCommissionSol: lamportsToSol(calc.totalInflationCommission),
+    totalMevCommissionSol: lamportsToSol(calc.totalMevCommission),
+    inflationCommissionLstSol: lamportsToSol(calc.inflationCommissionLst),
+    mevCommissionLstSol: lamportsToSol(calc.mevCommissionLst),
     mevSource: mev.source,
     stakeFraction: calc.stakeFraction,
     refundSol: lamportsToSol(calc.refund),
@@ -101,11 +121,15 @@ export async function runEpoch(
     epoch: targetEpoch,
     processedAt: new Date().toISOString(),
     dryRun: config.dryRun,
-    inflationCommission: calc.inflationCommission.toString(),
-    mevCommission: calc.mevCommission.toString(),
+    inflationCommission: calc.totalInflationCommission.toString(),
+    mevCommission: calc.totalMevCommission.toString(),
     mevSource: mev.source,
-    lstActiveStake: calc.lstActiveStake.toString(),
-    totalActiveStake: calc.totalActiveStake.toString(),
+    inflationCommissionLst: calc.inflationCommissionLst.toString(),
+    mevCommissionLst: calc.mevCommissionLst.toString(),
+    lstReward: lst.lstReward.toString(),
+    lstEffectiveStake: lst.lstEffectiveStake.toString(),
+    commissionPct: lst.commissionPct,
+    basis: calc.basis,
     stakeFraction: calc.stakeFraction,
     refundLamports: calc.refund.toString(),
     exchangeRateBefore: pool.exchangeRate,

@@ -3,6 +3,7 @@ import * as dotenv from "dotenv";
 import { CONSTANTS, LAMPORTS_PER_SOL } from "./config";
 import { makeConnection, getEpochInfo, minutesIntoEpoch } from "./solana";
 import { readInflationCommission } from "./readers/inflation";
+import { readLstEpochStake } from "./readers/lstStake";
 import { readPoolInfo } from "./readers/pool";
 
 dotenv.config();
@@ -78,13 +79,40 @@ async function main(): Promise<void> {
 
   const entry = pool.validators.find((v) => v.voteAccount.equals(voteAccount));
   if (entry) {
-    console.log(`[pool]      LST stake on this validator: ${sol(entry.activeStake)} SOL`);
-    if (match) {
-      const frac = Number(entry.activeStake) / Number(BigInt(match.activatedStake));
-      console.log(`[fraction]  LST share of validator stake: ${(frac * 100).toFixed(4)}%`);
+    console.log(
+      `[pool]      LST stake on this validator (TODAY, incl. rent): ${sol(entry.activeStake)} SOL`
+    );
+
+    // Temporally-correct attribution for the target epoch: what the pool's
+    // stake actually earned then, not what it holds now.
+    const lst = await readLstEpochStake(
+      conn,
+      new PublicKey(poolRaw),
+      voteAccount,
+      targetEpoch
+    );
+    console.log(`[epoch ${targetEpoch}] pool stake account: ${lst.stakeAccount.toBase58()}`);
+    if (!lst.ready) {
+      console.log(`[epoch ${targetEpoch}] rewards not distributed yet — cannot attribute.`);
+    } else {
+      const c = BigInt(lst.commissionPct);
       console.log(
-        `[fraction]  -> refund = (inflation + MEV commission) x ${(frac).toFixed(6)} x RETURN_BPS/10000`
+        `[epoch ${targetEpoch}] delegated & earning THEN: ${sol(lst.lstEffectiveStake)} SOL ` +
+          `(commission ${lst.commissionPct}%)`
       );
+      console.log(`[epoch ${targetEpoch}] pool stake net reward: ${lst.lstReward} lamports`);
+      if (inflation.ready && c > 0n && c < 100n) {
+        const inflLst = (lst.lstReward * c) / (100n - c);
+        console.log(
+          `[epoch ${targetEpoch}] -> inflation commission owed to LST: ${inflLst} lamports ` +
+            `(${sol(inflLst)} SOL)`
+        );
+        const num = lst.lstReward * c;
+        const den = inflation.amount * (100n - c);
+        console.log(
+          `[epoch ${targetEpoch}] -> stake fraction (reward-derived): ${(Number(num) / Number(den)).toExponential(4)}`
+        );
+      }
     }
   } else {
     console.log(`\n[pool]      ${voteAccount.toBase58()} is NOT in this pool.`);

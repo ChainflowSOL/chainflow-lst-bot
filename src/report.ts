@@ -39,22 +39,24 @@ function main(): void {
     }`
   );
   console.log("-".repeat(64));
-  console.log(`inflation commission:   ${sol(r.totalInflationCommission)} SOL (observed)`);
-  console.log(`MEV commission:         ${sol(r.totalMevCommission)} SOL (observed)`);
+  console.log(`inflation commission:   ${sol(r.totalInflationCommission)} SOL (validator-wide)`);
+  console.log(`MEV commission:         ${sol(r.totalMevCommission)} SOL (validator-wide)`);
+  console.log(`LST-attributable:       ${sol(r.totalAttributable)} SOL (what we owe chainSOL)`);
   console.log(`refund SENT (on-chain): ${sol(r.totalRefundSent)} SOL`);
   console.log(`refund dry-run (would): ${sol(r.totalRefundDryRun)} SOL`);
   console.log(`refund BLOCKED (stuck): ${sol(r.totalRefundBlocked)} SOL`);
   console.log("-".repeat(64));
 
   // Per-epoch table (most recent 20).
-  console.log("epoch    status      refund(SOL)   mev(SOL)   infl(SOL)   tx");
+  console.log("epoch    status      refund(SOL)   attributable(SOL)  basis            tx");
   for (const e of r.records.slice(-20)) {
-    const tx = e.txSignature ? e.txSignature.slice(0, 12) + "…" : "—";
+    const tx = e.txSignature ? e.txSignature.slice(0, 10) + "…" : "—";
+    const attr =
+      BigInt(e.inflationCommissionLst ?? "0") + BigInt(e.mevCommissionLst ?? "0");
     console.log(
       `${String(e.epoch).padEnd(8)} ${e.status.padEnd(11)} ` +
         `${sol(BigInt(e.refundLamports)).padStart(11)} ` +
-        `${sol(BigInt(e.mevCommission)).padStart(10)} ` +
-        `${sol(BigInt(e.inflationCommission)).padStart(11)}   ${tx}`
+        `${sol(attr).padStart(18)}  ${(e.basis ?? "—").padEnd(15)}  ${tx}`
     );
   }
 

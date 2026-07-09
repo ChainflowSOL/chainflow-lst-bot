@@ -22,15 +22,6 @@ export interface PoolInfo {
   validators: PoolValidator[];
 }
 
-export interface PoolSnapshot {
-  reserve: PublicKey;
-  /** Pool's active stake currently delegated to the target validator (lamports). */
-  lstActiveStake: bigint;
-  /** Validator's total activated stake across all delegators (lamports). */
-  totalActiveStake: bigint;
-  exchangeRate: number;
-}
-
 function toBig(x: { toString(): string }): bigint {
   return BigInt(x.toString());
 }
@@ -107,46 +98,11 @@ export async function readPoolInfo(
 }
 
 /**
- * Computes the target validator's share of stake: the pool's active stake on
- * that validator over the validator's total activated stake.
+ * NOTE: there is deliberately no "read the validator list's active stake and
+ * divide by current total stake" helper here. That approach attributes
+ * commission using TODAY's stake, so stake deposited after the epoch closed
+ * inflates the refund, and the validator list's activeStakeLamports includes
+ * the stake account's rent reserve (never delegated). Use
+ * `readers/lstStake.ts#readLstEpochStake` instead, which derives the epoch's
+ * true attribution from the reward that stake actually earned.
  */
-export async function readPoolSnapshot(
-  conn: Connection,
-  poolAddress: PublicKey,
-  voteAccount: PublicKey
-): Promise<PoolSnapshot> {
-  const info = await readPoolInfo(conn, poolAddress);
-
-  const entry = info.validators.find((v) => v.voteAccount.equals(voteAccount));
-  if (!entry) {
-    throw new Error(
-      `Vote account ${voteAccount.toBase58()} not found in pool validator list. ` +
-        `Is the LST delegated to it yet?`
-    );
-  }
-  const lstActiveStake = entry.activeStake;
-
-  const voteAccounts = await conn.getVoteAccounts("confirmed");
-  const all = [...voteAccounts.current, ...voteAccounts.delinquent];
-  const match = all.find((v) => v.votePubkey === voteAccount.toBase58());
-  if (!match) {
-    throw new Error(
-      `Vote account ${voteAccount.toBase58()} not found in getVoteAccounts.`
-    );
-  }
-  const totalActiveStake = BigInt(match.activatedStake);
-
-  if (lstActiveStake > totalActiveStake) {
-    log.warn("lstActiveStake exceeds totalActiveStake — sources may be stale", {
-      lstActiveStake,
-      totalActiveStake,
-    });
-  }
-
-  return {
-    reserve: info.reserve,
-    lstActiveStake,
-    totalActiveStake,
-    exchangeRate: info.exchangeRate,
-  };
-}
