@@ -79,11 +79,24 @@ export async function readLstEpochStake(
       stakeAccount,
     };
   }
-  if (reward.commission === undefined || reward.commission === null) {
-    throw new Error(
-      `RPC did not return a 'commission' field on the epoch ${epoch} inflation ` +
-        `reward. Switch to an RPC provider that populates it.`
-    );
+
+  // The reward's own `commission` field is the epoch-accurate rate, but many
+  // RPC providers (incl. the public endpoint and Helius) leave it null. Fall
+  // back to the vote account's current commission — reliable, and correct as
+  // long as the rate is stable across the epoch. Never fail the whole run over
+  // a missing optional field.
+  let commissionPct: number;
+  if (reward.commission !== undefined && reward.commission !== null) {
+    commissionPct = reward.commission;
+  } else {
+    const fallback = await getVoteCommission(conn, voteAccount);
+    if (fallback === null) {
+      throw new Error(
+        `Could not determine commission for epoch ${epoch}: reward had no ` +
+          `commission field and vote account ${voteAccount.toBase58()} is unreadable.`
+      );
+    }
+    commissionPct = fallback;
   }
 
   const rent = BigInt(
@@ -97,8 +110,26 @@ export async function readLstEpochStake(
   return {
     ready: true,
     lstReward: amount,
-    commissionPct: reward.commission,
+    commissionPct,
     lstEffectiveStake: effective > 0n ? effective : 0n,
     stakeAccount,
   };
+}
+
+/**
+ * Current validator commission % read straight from the vote account state.
+ * Reliable across RPC providers (unlike getInflationReward's commission field).
+ */
+export async function getVoteCommission(
+  conn: Connection,
+  voteAccount: PublicKey
+): Promise<number | null> {
+  const info = await conn.getParsedAccountInfo(voteAccount, "confirmed");
+  const data = info.value?.data;
+  if (data && typeof data === "object" && "parsed" in data) {
+    const c = (data as { parsed: { info?: { commission?: number } } }).parsed
+      ?.info?.commission;
+    return typeof c === "number" ? c : null;
+  }
+  return null;
 }
