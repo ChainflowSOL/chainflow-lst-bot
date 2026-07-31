@@ -108,6 +108,12 @@ export interface Config {
   /** Minimum minutes into a new epoch before attempting to process the prior one. */
   minEpochAgeMinutes: number;
 
+  /** Expose a Prometheus /metrics endpoint (watcher loop only, not --once). */
+  metricsEnabled: boolean;
+  metricsPort: number;
+  /** Bind address. Defaults to localhost — expose deliberately. */
+  metricsHost: string;
+
   ledgerPath: string;
 }
 
@@ -148,6 +154,9 @@ export function loadConfig(): Config {
     startEpoch: parseInt(optional("START_EPOCH", "0"), 10),
     pollIntervalMs: parseInt(optional("POLL_INTERVAL_MS", "60000"), 10),
     minEpochAgeMinutes: parseInt(optional("MIN_EPOCH_AGE_MINUTES", "180"), 10),
+    metricsEnabled: asBool(optional("METRICS_ENABLED", "true")),
+    metricsPort: parseInt(optional("METRICS_PORT", "9464"), 10),
+    metricsHost: optional("METRICS_HOST", "127.0.0.1"),
     ledgerPath: optional("LEDGER_PATH", "./data/ledger.json"),
   };
 }
