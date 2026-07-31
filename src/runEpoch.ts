@@ -8,6 +8,7 @@ import { readMevCommission } from "./readers/mev";
 import { computeRefund, lamportsToSol } from "./calculator";
 import { transferToReserve } from "./signer";
 import { log, alert } from "./logger";
+import * as m from "./metrics";
 
 export type RunOutcome =
   | "processed"
@@ -112,6 +113,13 @@ export async function runEpoch(
     exchangeRate: pool.exchangeRate,
   });
 
+  m.inflationCommission.set(Number(calc.totalInflationCommission));
+  m.mevCommission.set(Number(calc.totalMevCommission));
+  m.lstAttributable.set(Number(calc.lstAttributable));
+  m.lastRefund.set(Number(calc.refund));
+  m.stakeFraction.set(calc.stakeFraction);
+  m.exchangeRate.set(pool.exchangeRate);
+
   // Persist the MEV baseline regardless of outcome (so balance-delta advances).
   if (mev.observedDestinationBalance !== undefined) {
     ledger.setLastMevDestinationBalance(mev.observedDestinationBalance);
@@ -137,6 +145,7 @@ export async function runEpoch(
 
   // --- Safety cap ---
   if (calc.exceedsCap) {
+    m.capBreaches.inc();
     alert("Refund exceeds per-epoch cap — aborting transfer", {
       epoch: targetEpoch,
       refundSol: lamportsToSol(calc.refund),
@@ -178,6 +187,8 @@ export async function runEpoch(
     });
 
     if (result.sent) {
+      m.refundSentTotal.inc(Number(calc.refund));
+      m.refundsSentTotal.inc();
       log.info("Refund sent", {
         epoch: targetEpoch,
         refundSol: lamportsToSol(calc.refund),
@@ -191,6 +202,7 @@ export async function runEpoch(
     }
     return "processed";
   } catch (err) {
+    m.transferFailures.inc();
     alert("Transfer failed", {
       epoch: targetEpoch,
       error: err instanceof Error ? err.message : String(err),
