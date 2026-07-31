@@ -68,6 +68,14 @@ export class Ledger {
     return !!rec && (rec.status === "completed" || rec.status === "dry-run");
   }
 
+  /** Highest epoch recorded as completed or dry-run, or null if none yet. */
+  lastProcessedEpoch(): number | null {
+    const done = Object.values(this.data.epochs)
+      .filter((r) => r.status === "completed" || r.status === "dry-run")
+      .map((r) => r.epoch);
+    return done.length === 0 ? null : Math.max(...done);
+  }
+
   getLastMevDestinationBalance(): bigint | null {
     return this.data.lastMevDestinationBalance === null
       ? null
