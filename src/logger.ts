@@ -20,10 +20,26 @@ export const log = {
 };
 
 /**
- * Operational alert. Wire this to PagerDuty / Slack / a webhook for production.
- * Anything that calls alert() is a condition a human should look at.
+ * Operational alert — a condition a human should look at.
+ *
+ * Paging is driven by Prometheus/Grafana rather than a webhook from here: the
+ * bot's worst failure is going quiet, and a process that has stopped cannot
+ * send its own alert. This increments a counter and logs; Grafana decides who
+ * gets woken. See docs/monitoring.md.
  */
 export function alert(msg: string, fields?: Record<string, unknown>) {
   emit("error", `ALERT: ${msg}`, fields);
-  // TODO: forward to your paging/notification channel.
+  // Imported lazily so the logger stays dependency-free at module load.
+  void import("./metrics")
+    .then((m) => m.alerts.inc({ reason: slug(msg) }))
+    .catch(() => {});
+}
+
+/** Stable, low-cardinality label from an alert message. */
+function slug(msg: string): string {
+  return msg
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "")
+    .slice(0, 60);
 }
