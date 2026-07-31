@@ -10,6 +10,7 @@ import bs58 from "bs58";
 import { Config } from "./config";
 import { getBalanceLamports } from "./solana";
 import { log, alert } from "./logger";
+import * as metrics from "./metrics";
 
 export function loadSigner(secret: string): Keypair {
   const trimmed = secret.trim();
@@ -53,6 +54,7 @@ export async function checkSignerFloat(
   }
 
   const balance = await getBalanceLamports(conn, signer.publicKey);
+  metrics.signerBalance.set(Number(balance));
   const fields = {
     signer: signer.publicKey.toBase58(),
     balanceSol: sol(balance),
